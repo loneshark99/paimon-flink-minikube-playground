@@ -1,0 +1,85 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paimon-warehouse-pvc
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: paimon-hello-world
+  namespace: default
+spec:
+  image: paimon-hello-world:1.0
+  imagePullPolicy: IfNotPresent
+  flinkVersion: v1_20
+  serviceAccount: flink
+  flinkConfiguration:
+    taskmanager.numberOfTaskSlots: "2"
+    execution.checkpointing.interval: "10s"
+    state.checkpoints.dir: file:///opt/flink/paimon-warehouse/_checkpoints
+  podTemplate:
+    spec:
+      initContainers:
+        - name: init-paimon-dir
+          image: paimon-hello-world:1.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - mkdir -p /opt/flink/paimon-warehouse/_checkpoints && chown 9999:9999 /opt/flink/paimon-warehouse /opt/flink/paimon-warehouse/_checkpoints && chmod 775 /opt/flink/paimon-warehouse /opt/flink/paimon-warehouse/_checkpoints
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: paimon-warehouse
+              mountPath: /opt/flink/paimon-warehouse
+      containers:
+        - name: flink-main-container
+          volumeMounts:
+            - name: paimon-warehouse
+              mountPath: /opt/flink/paimon-warehouse
+      volumes:
+        - name: paimon-warehouse
+          persistentVolumeClaim:
+            claimName: paimon-warehouse-pvc
+  jobManager:
+    replicas: 1
+    resource:
+      memory: "1024m"
+      cpu: 1
+  taskManager:
+    resource:
+      memory: "1024m"
+      cpu: 1
+  job:
+    jarURI: local:///opt/flink/usrlib/paimon-hello-world.jar
+    entryClass: example.paimon.PaimonHelloWorldJob
+    args:
+      - "file:///opt/flink/paimon-warehouse"
+    parallelism: 2
+    upgradeMode: stateless
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paimon-hello-world-ui
+  namespace: default
+  labels:
+    app: paimon-hello-world
+spec:
+  type: NodePort
+  selector:
+    app: paimon-hello-world
+    component: jobmanager
+    type: flink-native-kubernetes
+  ports:
+    - name: rest
+      port: 8081
+      targetPort: 8081
+      nodePort: 30081

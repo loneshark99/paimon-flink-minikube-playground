@@ -1,0 +1,6 @@
+target/
+lib/*.jar
+jdbc/*.jar
+.idea/
+*.iml
+.DS_Store
